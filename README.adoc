@@ -22,3 +22,12 @@ including test dependencies. It checks that list with networking disabled.
 No dependency list is submitted to a public scanner. A passing dependency check
 does not establish deployment or product behavior. These are workshop projects;
 lab exercises remain intentionally incomplete where marked in the source.
+
+
+The lab suite is intentionally unfinished. Hosted validation compares its exact
+original revision `a9ecf0357e42e736484689de0dc0fd2610d90e44` on a maintained
+Java 8 runtime against the patched build on Java 17. It requires the same test
+inventory and outcomes, preserves both reports, and fails on any regression.
+An unchanged exercise failure is reported explicitly; this is not a claim that
+the whole lab suite passes. Dependency auditing covers only the patched tree.
+The historical dependencies run only on the disposable hosted runner.

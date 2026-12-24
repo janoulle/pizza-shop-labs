@@ -36,12 +36,78 @@ jobs:
           echo "7d3df2acfb4fd2a6e0e2bd19509e336484cc7c205e6c26bdba4cf5656a6513ee64d97e8de0350eb484b8e905c9b4b0058b9a14086293fed788599b593a3c16ff  $RUNNER_TEMP/maven.tar.gz" | sha512sum --check
           tar -xzf "$RUNNER_TEMP/maven.tar.gz" -C "$RUNNER_TEMP"
           echo "$RUNNER_TEMP/apache-maven-3.10.3/bin" >> "$GITHUB_PATH"
-      - name: Run existing tests and resolve the complete dependency inventory
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: a9ecf0357e42e736484689de0dc0fd2610d90e44
+          path: original-lab
+          persist-credentials: false
+      - name: Keep the immutable original source outside the audited current tree
+        run: mv original-lab "$RUNNER_TEMP/original-lab"
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '8.0.514+1'
+      - name: Run the original workshop baseline on its compatible JDK
+        id: baseline
+        continue-on-error: true
+        shell: bash
         run: |
-          mvn --batch-mode --no-transfer-progress verify
+          set -euo pipefail
+          curl --fail --silent --show-error --location https://repo.maven.apache.org/maven2/org/apache/maven/apache-maven/3.9.12/apache-maven-3.9.12-bin.tar.gz --output "$RUNNER_TEMP/baseline-maven.tar.gz"
+          echo "0a1be79f02466533fc1a80abbef8796e4f737c46c6574ede5658b110899942a94db634477dfd3745501c80aef9aac0d4f841d38574373f7e2d24cce89d694f70  $RUNNER_TEMP/baseline-maven.tar.gz" | sha512sum --check
+          tar -xzf "$RUNNER_TEMP/baseline-maven.tar.gz" -C "$RUNNER_TEMP"
+          "$RUNNER_TEMP/apache-maven-3.9.12/bin/mvn" --batch-mode --no-transfer-progress -f "$RUNNER_TEMP/original-lab/pom.xml" test
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version-file: .java-version
+      - name: Run the patched workshop tests without hiding their outcome
+        id: patched
+        continue-on-error: true
+        run: mvn --batch-mode --no-transfer-progress verify
+      - name: Require the full same test inventory and no new failures or skips
+        shell: bash
+        run: |
+          python3 - <<'PYCODE'
+          import os
+          import xml.etree.ElementTree as ET
+          from pathlib import Path
+          def outcomes(root):
+              files = list(root.glob('TEST-*.xml'))
+              assert files, 'Missing test reports: compilation or test startup failed'
+              result = {}
+              for path in files:
+                  for case in ET.parse(path).getroot().iter('testcase'):
+                      key = (case.attrib['classname'], case.attrib['name'])
+                      assert key not in result, 'Duplicate test identity'
+                      result[key] = 'failed' if case.find('failure') is not None or case.find('error') is not None else 'skipped' if case.find('skipped') is not None else 'passed'
+              assert result, 'Empty test inventory'
+              return result
+          baseline = outcomes(Path(os.environ['RUNNER_TEMP']) / 'original-lab/target/surefire-reports')
+          patched = outcomes(Path('target/surefire-reports'))
+          assert baseline.keys() == patched.keys(), 'Changed or missing test inventory'
+          regressions = [key for key in baseline if patched[key] != baseline[key]]
+          assert not regressions, f'Test outcomes changed: {regressions}'
+          failed = sum(value == 'failed' for value in baseline.values())
+          assert failed, 'The historical incomplete-lab baseline changed; review this gate'
+          message = f'No dependency regression across {len(baseline)} tests. {failed} original lab exercise failures remain; the full lab suite is not passing.'
+          print('::warning::' + message)
+          with open(os.environ['GITHUB_STEP_SUMMARY'], 'a') as summary:
+              summary.write(message + '\n')
+          PYCODE
+      - name: Resolve the complete patched dependency inventory
+        run: |
           mvn --batch-mode --no-transfer-progress org.cyclonedx:cyclonedx-maven-plugin:2.9.3:makeAggregateBom -DincludeTestScope=true -DschemaVersion=1.6 -DoutputFormat=json -DskipAttach=true
           mkdir -p "$RUNNER_TEMP/osv-extra/resolved"
           cp target/bom.json "$RUNNER_TEMP/osv-extra/resolved/bom.json"
+      - name: Preserve both test outcomes for review
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: lab-regression-reports
+          path: |
+            ${{ runner.temp }}/original-lab/target/surefire-reports/*.xml
+            target/surefire-reports/*.xml
       - name: Prepare the verified scanner and public databases
         shell: bash
         run: |
