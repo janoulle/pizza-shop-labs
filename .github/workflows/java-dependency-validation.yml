@@ -27,6 +27,7 @@ jobs:
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: temurin
+          verify-signature: true
           java-version-file: .java-version
       - name: Select checksum-pinned Maven 3.10.3
         shell: bash
@@ -46,6 +47,7 @@ jobs:
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: temurin
+          verify-signature: true
           java-version: '8.0.514+1'
       - name: Run the original workshop baseline on its compatible JDK
         id: baseline
@@ -60,6 +62,7 @@ jobs:
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: temurin
+          verify-signature: true
           java-version-file: .java-version
       - name: Run the patched workshop tests without hiding their outcome
         id: patched
